@@ -17,6 +17,7 @@ interface RoomCanvasProps {
   cursors?: readonly SpeakerCursor[]
   toolMode: CanvasToolMode
   activeSpeaker: SpeakerProfile
+  fitTrigger: number
   onMovePatch: (patchId: string, x: number, y: number) => void
   onRemovePatch: (patchId: string) => void
   onSketchComplete: (patch: CanvasFlowPatch) => void
@@ -24,9 +25,8 @@ interface RoomCanvasProps {
 
 /**
  * Infinite pan/zoom spatial canvas modeled on Lumen Light Beyond's DOM
- * compositor: renders 3 color-coded speaker lanes, individually draggable SVG
- * flowchart patches, freehand user ink sketching (ADR-0005), live re-anchoring
- * connector arrows, and multiplayer speaker cursors (ADR-0006).
+ * compositor: auto-fits all active speaker lanes into view, supports draggable
+ * SVG flowchart objects, freehand user sketching, and live re-anchoring arrows.
  */
 export function RoomCanvas({
   lanes,
@@ -35,11 +35,12 @@ export function RoomCanvas({
   cursors = [],
   toolMode,
   activeSpeaker,
+  fitTrigger,
   onMovePatch,
   onRemovePatch,
   onSketchComplete,
 }: RoomCanvasProps) {
-  const [camera, setCamera] = useState({ x: 40, y: 24, zoom: 0.88 })
+  const [camera, setCamera] = useState({ x: 32, y: 20, zoom: 0.72 })
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [liveStroke, setLiveStroke] = useState<InkStroke | null>(null)
 
@@ -61,6 +62,33 @@ export function RoomCanvas({
     for (const p of patches) map.set(p.id, p)
     return map
   }, [patches])
+
+  // Auto-fit camera whenever lanes appear or fitTrigger increments so all 3 lanes stay visible
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el || lanes.length === 0) return
+    const vw = el.clientWidth
+    const vh = el.clientHeight - 88 // leave breathing room for the slim bottom pill
+    if (vw <= 0 || vh <= 0) return
+
+    let minX = Infinity
+    let minY = Infinity
+    let maxX = -Infinity
+    let maxY = -Infinity
+    for (const l of lanes) {
+      minX = Math.min(minX, l.bounds.x)
+      minY = Math.min(minY, l.bounds.y)
+      maxX = Math.max(maxX, l.bounds.x + l.bounds.w)
+      maxY = Math.max(maxY, l.bounds.y + l.bounds.h)
+    }
+    const contentW = Math.max(1, maxX - minX)
+    const contentH = Math.max(1, maxY - minY)
+    const pad = 40
+    const zoom = Math.min(1.05, Math.max(0.35, Math.min((vw - pad * 2) / contentW, (vh - pad * 2) / contentH)))
+    const x = Math.round((vw - contentW * zoom) / 2 - minX * zoom)
+    const y = Math.round(Math.max(20, (vh - contentH * zoom) / 2 - minY * zoom))
+    setCamera({ x, y, zoom: Number(zoom.toFixed(3)) })
+  }, [lanes, fitTrigger])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -94,7 +122,7 @@ export function RoomCanvas({
     const factor = e.deltaY < 0 ? 1.08 : 0.92
     setCamera((c) => ({
       ...c,
-      zoom: Math.min(2.2, Math.max(0.35, Number((c.zoom * factor).toFixed(3)))),
+      zoom: Math.min(2.2, Math.max(0.3, Number((c.zoom * factor).toFixed(3)))),
     }))
   }
 
@@ -148,7 +176,6 @@ export function RoomCanvas({
       drawingRef.current = null
       setLiveStroke(null)
 
-      // Attribute sketch to whichever speaker lane its centroid falls inside, or activeSpeaker
       const mid = finished[Math.floor(finished.length / 2)]
       const hitLane = lanes.find(
         (l) =>
@@ -187,6 +214,13 @@ export function RoomCanvas({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
+      {patches.length === 0 && lanes.length === 0 && (
+        <div className="empty-stage-hint">
+          <h2>Lumen Light Room</h2>
+          <p>Click <strong>Listen</strong> and talk, or type below — I'll separate speakers and diagram your ideas as flowcharts.</p>
+        </div>
+      )}
+
       <div
         className="room-canvas-world"
         style={{
@@ -211,7 +245,6 @@ export function RoomCanvas({
           </div>
         ))}
 
-        {/* Live re-anchoring SVG connector + active pencil stroke overlay */}
         <svg className="room-links-layer" width="2" height="2">
           <defs>
             {['#60a5fa', '#34d399', '#fbbf24', '#c084fc'].map((color) => (

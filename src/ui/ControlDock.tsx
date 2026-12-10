@@ -1,17 +1,10 @@
+import { useState } from 'react'
 import type { CanvasToolMode } from '../canvas/RoomCanvas'
-import type {
-  AudioSourceMode,
-  DiarizedTurn,
-  ListenMode,
-  SpeakerId,
-  SpeakerProfile,
-} from '../types/room'
+import type { DiarizedTurn, ListenMode, SpeakerId, SpeakerProfile } from '../types/room'
 
 interface ControlDockProps {
   listenMode: ListenMode
-  audioMode: AudioSourceMode
   toolMode: CanvasToolMode
-  liveStatus: 'disconnected' | 'connecting' | 'connected'
   micLevel: number
   enrollingSpeakerId: SpeakerId | null
   activeSpeakerId: SpeakerId
@@ -24,9 +17,9 @@ interface ControlDockProps {
   onRenameSpeaker: (id: SpeakerId, name: string) => void
   onEnrollSpeaker: (id: SpeakerId) => void
   onToggleToolMode: () => void
-  onToggleSilentListen: () => void
-  onTriggerDrawFlowcharts: () => void
-  onToggleLiveSession: () => void
+  onPrimaryMicAction: () => void
+  onSubmitText: (text: string) => void
+  onFitView: () => void
   onRunOfflineDemo: () => void
   onUndo: () => void
   onRedo: () => void
@@ -34,11 +27,15 @@ interface ControlDockProps {
   onClearBoard: () => void
 }
 
+/**
+ * Minimal, Lumen-Light-style single-row floating pill at the bottom center.
+ * Keeps 95% of the screen open for the 3-speaker canvas; secondary controls
+ * (speaker check-ins, undo/redo, export, transcript) live cleanly in a compact
+ * collapsible popover.
+ */
 export function ControlDock({
   listenMode,
-  audioMode,
   toolMode,
-  liveStatus,
   micLevel,
   enrollingSpeakerId,
   activeSpeakerId,
@@ -51,141 +48,159 @@ export function ControlDock({
   onRenameSpeaker,
   onEnrollSpeaker,
   onToggleToolMode,
-  onToggleSilentListen,
-  onTriggerDrawFlowcharts,
-  onToggleLiveSession,
+  onPrimaryMicAction,
+  onSubmitText,
+  onFitView,
   onRunOfflineDemo,
   onUndo,
   onRedo,
   onExportMarkdown,
   onClearBoard,
 }: ControlDockProps) {
+  const [inputText, setInputText] = useState('')
+  const [drawerOpen, setDrawerOpen] = useState(false)
+
   const isListening = listenMode === 'listening_silently'
   const isBusy = listenMode === 'diarizing' || listenMode === 'drawing' || enrollingSpeakerId !== null
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = inputText.trim()
+    if (!trimmed || isBusy) return
+    onSubmitText(trimmed)
+    setInputText('')
+  }
+
   return (
-    <aside className="control-dock">
-      <div className="dock-header">
-        <div>
-          <h1>Lumen Light Room</h1>
-          <span className="dock-subtitle">
-            3-Speaker Silent-Listen Flowchart Canvas · Mode: {audioMode}
-          </span>
-        </div>
-        <span className={`status-pill status-${listenMode}`}>{listenMode.replace('_', ' ')}</span>
-      </div>
-
-      <div className="speaker-chips">
-        {speakers.map((s) => {
-          const isActive = s.id === activeSpeakerId
-          const isEnrolling = enrollingSpeakerId === s.id
-          return (
-            <div
-              key={s.id}
-              className={`speaker-chip ${isActive ? 'active' : ''}`}
-              style={{ borderColor: s.color }}
-              onClick={() => onSelectActiveSpeaker(s.id)}
-            >
-              <span className="dot" style={{ backgroundColor: s.color }} />
-              <input
-                aria-label={`Name for ${s.id}`}
-                className="speaker-name-input"
-                value={s.displayName}
-                onChange={(e) => onRenameSpeaker(s.id, e.target.value)}
-                onClick={(e) => e.stopPropagation()}
-              />
-              <button
-                type="button"
-                className="btn-tiny"
-                title="Record 3-second voice check-in for named speaker recognition"
-                disabled={isBusy}
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onEnrollSpeaker(s.id)
-                }}
-              >
-                {isEnrolling ? '3s...' : s.enrolledClipBase64 ? '✓ Voice' : 'Check-in'}
-              </button>
+    <div className="floating-bar-wrap">
+      {drawerOpen && (
+        <div className="more-popover">
+          <div className="popover-section">
+            <div className="popover-label">Speakers (click to draw in lane · optional 3s voice check-in)</div>
+            <div className="speaker-chips">
+              {speakers.map((s) => {
+                const isActive = s.id === activeSpeakerId
+                const isEnrolling = enrollingSpeakerId === s.id
+                return (
+                  <div
+                    key={s.id}
+                    className={`speaker-chip ${isActive ? 'active' : ''}`}
+                    style={{ borderColor: s.color }}
+                    onClick={() => onSelectActiveSpeaker(s.id)}
+                  >
+                    <span className="dot" style={{ backgroundColor: s.color }} />
+                    <input
+                      aria-label={`Name for ${s.id}`}
+                      className="speaker-name-input"
+                      value={s.displayName}
+                      onChange={(e) => onRenameSpeaker(s.id, e.target.value)}
+                      onClick={(e) => e.stopPropagation()}
+                    />
+                    <button
+                      type="button"
+                      className="btn-tiny"
+                      disabled={isBusy}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onEnrollSpeaker(s.id)
+                      }}
+                    >
+                      {isEnrolling ? '3s...' : s.enrolledClipBase64 ? '✓' : 'Voice'}
+                    </button>
+                  </div>
+                )
+              })}
             </div>
-          )
-        })}
-      </div>
+          </div>
 
-      {isListening && (
-        <div className="mic-meter" aria-label="Silent microphone level">
-          <div className="mic-meter-fill" style={{ width: `${Math.max(4, Math.round(micLevel * 100))}%` }} />
+          <div className="popover-actions">
+            <button type="button" className="btn-ghost" onClick={onFitView}>
+              Fit View
+            </button>
+            <button type="button" className="btn-ghost" disabled={!canUndo} onClick={onUndo}>
+              Undo
+            </button>
+            <button type="button" className="btn-ghost" disabled={!canRedo} onClick={onRedo}>
+              Redo
+            </button>
+            <button type="button" className="btn-ghost" onClick={onExportMarkdown}>
+              Export .md
+            </button>
+            <button type="button" className="btn-ghost" disabled={isBusy} onClick={onRunOfflineDemo}>
+              Demo
+            </button>
+            <button type="button" className="btn-ghost" disabled={isBusy} onClick={onClearBoard}>
+              Clear
+            </button>
+          </div>
+
+          {turns.length > 0 && (
+            <div className="transcript-preview">
+              {turns.map((t) => {
+                const speaker = speakers.find((s) => s.id === t.speakerId)
+                return (
+                  <div key={t.id} className="transcript-row">
+                    <strong style={{ color: speaker?.color ?? '#e2e8f0' }}>{t.speakerLabel}:</strong>{' '}
+                    <span>{t.text}</span>
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="dock-actions">
+      {statusMessage && <div className="floating-toast">{statusMessage}</div>}
+
+      <div className="command-pill">
         <button
           type="button"
-          className={isListening ? 'btn-active' : 'btn-primary'}
+          className={`pill-mic-btn ${isListening ? 'listening' : ''}`}
           disabled={isBusy}
-          onClick={onToggleSilentListen}
+          onClick={onPrimaryMicAction}
         >
-          {isListening ? 'Stop Silent Listen' : 'Listen Silently'}
+          <span
+            className="mic-dot"
+            style={isListening ? { transform: `scale(${1 + micLevel * 0.7})` } : undefined}
+          />
+          {listenMode === 'diarizing'
+            ? 'Separating...'
+            : listenMode === 'drawing'
+              ? 'Drawing...'
+              : isListening
+                ? 'Draw Now'
+                : 'Listen'}
         </button>
+
+        <form className="pill-form" onSubmit={handleSubmit}>
+          <input
+            type="text"
+            className="pill-input"
+            placeholder="Talk, or type ideas (e.g. Speaker 1: ..., Speaker 2: ...) and press Enter"
+            value={inputText}
+            onChange={(e) => setInputText(e.target.value)}
+            disabled={isBusy}
+          />
+        </form>
+
         <button
           type="button"
-          className="btn-accent"
-          disabled={isBusy}
-          onClick={onTriggerDrawFlowcharts}
-        >
-          Draw 3 Flowcharts
-        </button>
-        <button
-          type="button"
-          className={toolMode === 'draw' ? 'btn-active' : 'btn-ghost'}
+          className={`pill-icon-btn ${toolMode === 'draw' ? 'active' : ''}`}
+          title="Freehand Pencil"
           onClick={onToggleToolMode}
-          title="Toggle freehand sketching with automatic vision recognition"
         >
-          {toolMode === 'draw' ? 'Pencil: ON' : 'Pencil'}
+          ✎
         </button>
+
         <button
           type="button"
-          className={liveStatus === 'connected' ? 'btn-accent' : 'btn-ghost'}
-          onClick={onToggleLiveSession}
-          title="Connect Gemini Live NON_BLOCKING command session"
+          className={`pill-icon-btn ${drawerOpen ? 'active' : ''}`}
+          title="Speakers, Undo, Export & Options"
+          onClick={() => setDrawerOpen((o) => !o)}
         >
-          {liveStatus === 'connected'
-            ? 'Live: ON'
-            : liveStatus === 'connecting'
-              ? 'Live...'
-              : 'Gemini Live'}
-        </button>
-        <button type="button" className="btn-ghost" disabled={isBusy} onClick={onRunOfflineDemo}>
-          Demo
-        </button>
-        <button type="button" className="btn-ghost" disabled={!canUndo} onClick={onUndo} title="Undo (Ctrl+Z)">
-          Undo
-        </button>
-        <button type="button" className="btn-ghost" disabled={!canRedo} onClick={onRedo} title="Redo (Ctrl+Shift+Z)">
-          Redo
-        </button>
-        <button type="button" className="btn-ghost" onClick={onExportMarkdown}>
-          Export .md
-        </button>
-        <button type="button" className="btn-ghost" disabled={isBusy} onClick={onClearBoard}>
-          Clear
+          ⋯
         </button>
       </div>
-
-      <p className="dock-status-line">{statusMessage}</p>
-
-      {turns.length > 0 && (
-        <div className="transcript-preview">
-          {turns.map((t) => {
-            const speaker = speakers.find((s) => s.id === t.speakerId)
-            return (
-              <div key={t.id} className="transcript-row">
-                <strong style={{ color: speaker?.color ?? '#e2e8f0' }}>{t.speakerLabel}:</strong>{' '}
-                <span>{t.text}</span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </aside>
+    </div>
   )
 }
