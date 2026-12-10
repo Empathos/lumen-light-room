@@ -13,32 +13,14 @@ Ordered vertical slices prepared for pre-build review. Each slice has explicit v
 
 ---
 
-## Phase 1 — Google-Native Shared-Mic Build
+## Phase 1 — Google-Native Shared-Mic Build (Implemented)
 
-### Slice 1.1: Silent Recorder + Speaker Voice Check-In (`LR-007`)
-- Wire `SilentRecorder` in `ControlDock` with mic permission UX, live volume meter (confirming silent capture), and optional 3-second *"Hi, I'm [Name]"* enrollment per speaker.
-- **Gate:** Record 15s multi-voice clip locally; confirm clean WebM/Opus or PCM base64 payload and zero AI audio bleed.
-
-### Slice 1.2: `/api/diarize` Endpoint (`LR-008`)
-- Implement `diarizeRoomAudio()` in `server/backend.ts` calling **`gemini-3.5-transcribe` (`diarization: true`)** (with `gemini-2.5-flash` voice-enrolled fallback when speaker reference clips are present).
-- **Gate:** Unit tests on response normalization + live 3-speaker test recording returning cleanly attributed `DiarizedTurn[]`.
-
-### Slice 1.3: `/api/flowchart/generate` Parallel Generator (`LR-009`)
-- Implement `generateSpeakerFlowchart()` in `server/backend.ts` using Gemini structured JSON output (`responseSchema`) to extract `{ title, nodes, edges }` for one speaker's transcript.
-- Wire `runParallelSpeakerFlowcharts()` to fire all 3 calls concurrently (`Promise.all`) and stream nodes + arrows onto `RoomCanvas`.
-- **Gate:** 3 speakers' transcripts produce 3 independent, non-overlapping, editable flowcharts side by side in < 5s.
-
-### Slice 1.4: Gemini Live `NON_BLOCKING` Voice Trigger (`LR-010`)
-- Implement `/api/live-token` ephemeral token minting and wire `GeminiLiveClient` with `NON_BLOCKING` tool declarations (`start_silent_listen`, `draw_speaker_flowcharts`, `revise_speaker_flowchart`, `connect_across_speakers`) and `SILENT` / `WHEN_IDLE` response scheduling.
-- **Gate:** Spoken command *"Lumen, whiteboard what each of us said as flowcharts"* triggers parallel drawing without stalling or double-speaking.
-
-### Slice 1.5: Freehand Drawing & Sketch Recognition (`LR-015`, `LR-016`)
-- Wire `ink.ts` pencil toggle in `RoomCanvas` & `ControlDock` so users can sketch freehand directly on the board.
-- Implement `POST /api/image/describe` in `server/backend.ts` (`gemini-2.5-flash` vision) to auto-tag each sketch with `ai.description` and feed recognized sketches into Gemini Live & flowchart generation.
-- **Gate:** Draw a rough diagram by hand → `ai.description` populates asynchronously → ask Lumen to reference or flowchart it.
-
-### Slice 1.6: Persistence, Undo/Redo, & Export (`LR-012`, `LR-017`)
-- Add `localStorage` persistence, `Ctrl+Z` snapshot stack, and Markdown/SVG export inside `LocalRoomStore`.
+- [x] **Slice 1.1 (`LR-007`):** Silent room recorder with live RMS mic level meter + 3-second per-speaker voice check-in (`src/audio/silentRecorder.ts`, `src/ui/ControlDock.tsx`).
+- [x] **Slice 1.2 (`LR-008`):** `/api/diarize` implemented in `server/backend.ts` with optional enrolled voice clips and strict JSON schema normalization.
+- [x] **Slice 1.3 (`LR-009`):** `/api/flowchart/generate` implemented in `server/backend.ts` + parallel 3-speaker fan-out (`Promise.all`) with recognized user sketch context.
+- [x] **Slice 1.4 (`LR-010`):** `/api/live-token` ephemeral token minting + `GeminiLiveRoomClient` (`Behavior.NON_BLOCKING` + `SILENT`/`WHEN_IDLE` scheduling).
+- [x] **Slice 1.5 (`LR-015`, `LR-016`):** Freehand pencil drawing in `RoomCanvas` + client SVG-to-PNG rasterization + async `/api/image/describe` vision pre-read.
+- [x] **Slice 1.6 (`LR-012`, `LR-017`):** `LocalRoomStore` with `localStorage` persistence, coalesced `Ctrl+Z`/`Ctrl+Shift+Z` undo/redo, and Markdown/Mermaid session export.
 
 ---
 

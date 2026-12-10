@@ -45,6 +45,80 @@ body,
   cursor: grabbing;
 }
 
+.room-canvas-viewport.tool-draw,
+.room-canvas-viewport.tool-draw:active {
+  cursor: crosshair;
+}
+
+.ink-caption {
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid;
+  background: rgba(15, 23, 42, 0.9);
+  color: #cbd5e1;
+  font-size: 11px;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.remote-cursor {
+  position: absolute;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: #0b1020;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
+.speaker-chip.active {
+  background: rgba(30, 41, 59, 0.95);
+  box-shadow: 0 0 0 1px rgba(248, 250, 252, 0.35);
+}
+
+.speaker-name-input {
+  width: 78px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.btn-tiny {
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.btn-tiny:hover {
+  color: var(--text);
+}
+
+.mic-meter {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.16);
+  overflow: hidden;
+  margin-bottom: 10px;
+}
+
+.mic-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #34d399, #fbbf24, #f87171);
+  transition: width 80ms linear;
+}
+
 .room-canvas-world {
   position: absolute;
   left: 0;

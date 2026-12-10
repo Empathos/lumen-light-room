@@ -84,6 +84,42 @@ export function strokesToInkPatch(
 }
 
 /**
+ * Rasterizes an SVG string into a PNG base64 payload client-side so it can be
+ * sent asynchronously to /api/image/describe for delegated vision recognition.
+ */
+export async function rasterizeSvgToPngBase64(
+  svg: string,
+  width: number,
+  height: number,
+): Promise<string> {
+  const canvas = document.createElement('canvas')
+  const scale = 2
+  canvas.width = Math.max(64, Math.round(width * scale))
+  canvas.height = Math.max(64, Math.round(height * scale))
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas 2D context unavailable')
+
+  ctx.fillStyle = '#0b1020'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+
+  const blob = new Blob([svg], { type: 'image/svg+xml;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = () => reject(new Error('Failed to load SVG into image'))
+      el.src = url
+    })
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    const dataUrl = canvas.toDataURL('image/png')
+    return dataUrl.replace(/^data:image\/png;base64,/, '')
+  } finally {
+    URL.revokeObjectURL(url)
+  }
+}
+
+/**
  * Delegated async vision pre-read client (ADR-0005). Keeps image bytes off the
  * live Gemini Live voice channel by sending rasterized sketches over HTTP.
  */

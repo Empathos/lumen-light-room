@@ -1,8 +1,8 @@
 /**
- * Phase 1 shared-mic silent audio capture scaffold.
+ * Phase 1 shared-mic silent audio capture (Slice 1.1 / LR-007).
  * Buffers room audio locally while the agent listens silently (TTS muted),
- * and supports optional 3-second speaker voice check-in clips for real-name
- * attribution during buffered diarization.
+ * emits a real-time RMS volume meter, and supports optional 3-second speaker
+ * voice check-in clips for real-name attribution during buffered diarization.
  */
 
 export interface RecordedAudioBuffer {
@@ -14,10 +14,12 @@ export interface RecordedAudioBuffer {
 export class SilentRoomRecorder {
   private recorder: MediaRecorder | null = null
   private stream: MediaStream | null = null
+  private audioCtx: AudioContext | null = null
+  private meterTimer: number | null = null
   private chunks: BlobPart[] = []
   private startedAt = 0
 
-  async start(): Promise<void> {
+  async start(onLevel?: (level: number) => void): Promise<void> {
     if (this.recorder && this.recorder.state === 'recording') return
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -36,6 +38,30 @@ export class SilentRoomRecorder {
       if (ev.data.size > 0) this.chunks.push(ev.data)
     }
     this.recorder.start(500)
+
+    if (onLevel && typeof AudioContext !== 'undefined') {
+      try {
+        const ctx = new AudioContext()
+        const src = ctx.createMediaStreamSource(this.stream)
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 512
+        src.connect(analyser)
+        const buf = new Uint8Array(analyser.fftSize)
+        this.audioCtx = ctx
+        this.meterTimer = window.setInterval(() => {
+          analyser.getByteTimeDomainData(buf)
+          let sum = 0
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128
+            sum += v * v
+          }
+          const rms = Math.sqrt(sum / buf.length)
+          onLevel(Math.min(1, rms * 3.5))
+        }, 80)
+      } catch {
+        /* non-fatal if AudioContext is restricted */
+      }
+    }
   }
 
   async stop(): Promise<RecordedAudioBuffer | null> {
@@ -58,11 +84,32 @@ export class SilentRoomRecorder {
   }
 
   private cleanup(): void {
+    if (this.meterTimer !== null) {
+      window.clearInterval(this.meterTimer)
+      this.meterTimer = null
+    }
+    if (this.audioCtx) {
+      void this.audioCtx.close()
+      this.audioCtx = null
+    }
     this.stream?.getTracks().forEach((t) => t.stop())
     this.stream = null
     this.recorder = null
     this.chunks = []
   }
+}
+
+/** Captures a short voice check-in clip (default 3s) for real-name speaker attribution. */
+export async function recordEnrollmentClip(
+  durationMs = 3000,
+): Promise<{ audioBase64: string; mimeType: string }> {
+  const rec = new SilentRoomRecorder()
+  await rec.start()
+  await new Promise((resolve) => setTimeout(resolve, durationMs))
+  const audio = await rec.stop()
+  if (!audio) throw new Error('Enrollment recording did not produce audio.')
+  const audioBase64 = await blobToBase64(audio.blob)
+  return { audioBase64, mimeType: audio.mimeType }
 }
 
 export async function blobToBase64(blob: Blob): Promise<string> {
