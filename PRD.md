@@ -36,7 +36,14 @@ One sentence:
 - Every arrow is a live connector (`BoardLink`) anchored to node bounds that automatically re-routes when a human drags any box.
 - Deterministic auto-layout ensures zero overlapping shapes across all three parallel lanes.
 
-### 3.3 Parallel Non-Blocking Execution
+### 3.3 Freehand User Drawing & Automatic Sketch Recognition
+- Any participant can sketch freehand directly onto the whiteboard (mouse, touch, or stylus); strokes become real movable/connectable canvas objects (`author: 'user'`).
+- Sketches are automatically recognized asynchronously via server-side vision (`/api/image/describe`) so the AI understands what was drawn and can connect flowchart nodes to sketches or convert rough drawings into clean flowchart objects on command.
+
+### 3.4 Multi-Device Collaborative Board (Single Shared Canvas)
+- All three participants can open the same room link (`?room=<id>`) independently on three different devices and share **one live-synced whiteboard** — seeing each other's cursors, drags, sketches, and all three AI flowcharts assembling in real time.
+
+### 3.5 Parallel Non-Blocking Execution
 - Powered by **Gemini Live API** with `NON_BLOCKING` function calling and `SILENT` / `WHEN_IDLE` response scheduling so firing three parallel flowchart generations never freezes or silences the voice loop.
 
 ---
@@ -48,9 +55,11 @@ One sentence:
 - Silent browser audio buffering + optional 3-speaker voice check-in.
 - On-trigger buffered diarization via **`gemini-3.5-transcribe` (`diarization: true`)** / **`gemini-2.5-flash`** (voice-enrolled speaker attribution).
 - Gemini Live (`NON_BLOCKING`) voice/text trigger + 3× parallel flowchart generation (`Promise.all`) with step-by-step live object stamping and bound connectors.
-- Local scene persistence (`localStorage`), undo/redo, and Markdown/JSON export.
+- Freehand user drawing (`ink.ts`) + automatic async vision sketch recognition (`/api/image/describe`).
+- Unified `RoomStore` state seam (`LocalRoomStore` with `localStorage` persistence, undo/redo, and export), ready for zero-rewrite Phase 2 multiplayer sync.
 
-### Phase 2 — Seamless Hybrid Rooms & Live Speaker Transcript
+### Phase 2 — Multi-Device Shared Board & Hybrid Rooms
+- **3-Device Live Collaborative Whiteboard (`YjsRoomStore`):** All three parties open `?room=<id>` on separate devices and share one conflict-free live board with real-time cursors, shared drags/sketches, and synchronized AI flowchart stamping over LiveKit Data Channels.
 - **LiveKit** WebRTC room transport supporting 1 shared mic, 3 separate devices, or mixed combinations.
 - **Speechmatics Realtime** streaming speaker diarization (bundled diarization, native LiveKit plugin) for live speaker-labeled transcripts while listening silently and zero-wait flowchart triggers.
 - Cross-speaker synthesis tools (*"Highlight where Speaker 1 and Speaker 3 disagree"*, *"Merge into one shared flow"*).

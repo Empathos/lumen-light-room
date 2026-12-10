@@ -20,6 +20,10 @@ QTrellis-style product register matching the `Lumen Light` / `Lumen Light Beyond
 | LR-012 | Local scene persistence + undo | LR-006 | planned | [PRD](../PRD.md) | Port `localStorage` scene persistence & `Ctrl+Z` snapshot stack from Beyond |
 | LR-013 | LiveKit hybrid multi-device rooms | LR-001 | planned | [ADR-0004](decisions/ADR-0004-livekit-speechmatics-hybrid-rooms-phase2.md) | Phase 2: 1 shared mic OR 3 separate device tracks in one room |
 | LR-014 | Speechmatics live streaming diarization | LR-013 | planned | [ADR-0004](decisions/ADR-0004-livekit-speechmatics-hybrid-rooms-phase2.md) | Phase 2: live speaker-labeled transcript + zero-wait trigger |
+| LR-015 | Freehand ink drawing on canvas | LR-006 | scaffolded | [ADR-0005](decisions/ADR-0005-freehand-drawing-and-sketch-recognition.md) | Smoothed SVG user sketches (`ink.ts`) as first-class movable/connectable patches |
+| LR-016 | Automatic sketch vision pre-read | LR-015 | planned | [ADR-0005](decisions/ADR-0005-freehand-drawing-and-sketch-recognition.md) | Async HTTP `/api/image/describe` (`gemini-2.5-flash`) writes `ai.description` tag; fed into flowchart & voice context |
+| LR-017 | `RoomStore` state seam for sync | LR-006 | scaffolded | [ADR-0006](decisions/ADR-0006-multiplayer-shared-board-yjs-livekit.md) | Unified `RoomStore` contract (`LocalRoomStore` Phase 1 → `YjsRoomStore` Phase 2) |
+| LR-018 | 3-device live shared whiteboard | LR-017 | planned | [ADR-0006](decisions/ADR-0006-multiplayer-shared-board-yjs-livekit.md) | Phase 2: Yjs CRDT over LiveKit Data Channels + live color-coded speaker cursors on `?room=<id>` |
 
 ## Risks
 
@@ -29,3 +33,5 @@ QTrellis-style product register matching the `Lumen Light` / `Lumen Light Beyond
 | RISK-002 | Post-trigger diarization latency | LR-008 | open | Phase 1 buffered diarization adds ~2–5s after command; Phase 2 streaming eliminates wait |
 | RISK-003 | Long silent sessions exceed payload | LR-007 | open | Chunk or upload via Gemini Files API for sessions > 5 minutes |
 | RISK-004 | LLM emits invalid edge IDs | LR-009 | mitigated | `layout.ts` defensively drops dangling edges and normalizes orphan nodes |
+| RISK-005 | Sketch pixels stall voice channel | LR-016 | mitigated | Delegated HTTP `/api/image/describe` keeps pixels off the Gemini Live audio WebSocket (ADR-0005) |
+| RISK-006 | Multi-device edit conflicts | LR-018 | mitigated | Yjs CRDT (`YjsRoomStore`) resolves concurrent drags/sketches/AI stamps conflict-free (ADR-0006) |

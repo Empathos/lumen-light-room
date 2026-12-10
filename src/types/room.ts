@@ -80,13 +80,23 @@ export interface SpeakerFlowchart {
 export interface CanvasFlowPatch {
   id: string
   speakerId: SpeakerId
-  kind: FlowNodeKind
+  author: 'assistant' | 'user'
+  kind: FlowNodeKind | 'ink'
   label: string
   detail?: string
   bounds: Bounds
   svg: string
   color: string
   tags: Record<string, string>
+}
+
+export interface SpeakerCursor {
+  speakerId: SpeakerId
+  displayName: string
+  color: string
+  x: number
+  y: number
+  updatedAt: number
 }
 
 export interface CanvasFlowLink {

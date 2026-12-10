@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { Plugin } from 'vite'
 import { loadEnv } from 'vite'
 import {
+  handleDescribeImage,
   handleDiarize,
   handleGenerateFlowchart,
   handleHealth,
@@ -63,6 +64,11 @@ export function roomDevPlugin(): Plugin {
           if (url === '/api/flowchart/generate' && req.method === 'POST') {
             const body = await readJsonBody(req)
             const out = await handleGenerateFlowchart(env, body)
+            return sendJson(res, out.status, out.body)
+          }
+          if (url === '/api/image/describe' && req.method === 'POST') {
+            const body = await readJsonBody(req)
+            const out = await handleDescribeImage(env, body)
             return sendJson(res, out.status, out.body)
           }
           return sendJson(res, 404, { error: `Unknown API route: ${url}` })

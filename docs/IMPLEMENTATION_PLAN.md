@@ -32,16 +32,21 @@ Ordered vertical slices prepared for pre-build review. Each slice has explicit v
 - Implement `/api/live-token` ephemeral token minting and wire `GeminiLiveClient` with `NON_BLOCKING` tool declarations (`start_silent_listen`, `draw_speaker_flowcharts`, `revise_speaker_flowchart`, `connect_across_speakers`) and `SILENT` / `WHEN_IDLE` response scheduling.
 - **Gate:** Spoken command *"Lumen, whiteboard what each of us said as flowcharts"* triggers parallel drawing without stalling or double-speaking.
 
-### Slice 1.5: Persistence, Undo/Redo, & Export (`LR-012`)
-- Port `localStorage` scene persistence, `Ctrl+Z` snapshot stack, and Markdown/SVG export from `Lumen Light Beyond`.
+### Slice 1.5: Freehand Drawing & Sketch Recognition (`LR-015`, `LR-016`)
+- Wire `ink.ts` pencil toggle in `RoomCanvas` & `ControlDock` so users can sketch freehand directly on the board.
+- Implement `POST /api/image/describe` in `server/backend.ts` (`gemini-2.5-flash` vision) to auto-tag each sketch with `ai.description` and feed recognized sketches into Gemini Live & flowchart generation.
+- **Gate:** Draw a rough diagram by hand → `ai.description` populates asynchronously → ask Lumen to reference or flowchart it.
+
+### Slice 1.6: Persistence, Undo/Redo, & Export (`LR-012`, `LR-017`)
+- Add `localStorage` persistence, `Ctrl+Z` snapshot stack, and Markdown/SVG export inside `LocalRoomStore`.
 
 ---
 
-## Phase 2 — Hybrid Rooms (1 Shared Mic or 3 Separate Devices)
+## Phase 2 — 3-Device Shared Board & Hybrid Rooms
 
-### Slice 2.1: LiveKit Room Transport (`LR-013`)
-- Implement `/api/room/token` and `LiveKitRoomAdapter` so 1–3 devices can join the same room URL.
-- Separate device tracks bypass acoustic diarization (100% deterministic speaker identity).
+### Slice 2.1: LiveKit Room Transport + 3-Device Shared Board (`LR-013`, `LR-018`)
+- Implement `/api/room/token`, `LiveKitRoomAdapter`, and `YjsRoomStore` (Yjs CRDT synced over LiveKit Data Channels) keyed by `?room=<id>`.
+- Separate device tracks provide 100% deterministic speaker identity while all three devices view and edit one live collaborative whiteboard with color-coded speaker cursors.
 
 ### Slice 2.2: Speechmatics Realtime Streaming Diarization (`LR-014`)
 - Connect Speechmatics Realtime to shared-mic tracks so a live speaker-labeled transcript scrolls during silent listening and flowchart triggers execute with zero post-trigger transcription wait.

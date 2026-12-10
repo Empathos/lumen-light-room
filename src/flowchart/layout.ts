@@ -133,6 +133,7 @@ export function layoutSpeakerFlowchart(
       patches.push({
         id: patchId,
         speakerId: speaker.id,
+        author: 'assistant',
         kind: node.kind,
         label: node.label,
         detail: node.detail,

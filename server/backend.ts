@@ -77,3 +77,19 @@ export async function handleGenerateFlowchart(
     },
   }
 }
+
+export async function handleDescribeImage(
+  env: RoomServerEnv,
+  _payload: Record<string, unknown>,
+): Promise<ApiResponse> {
+  if (!env.GEMINI_API_KEY) {
+    return { status: 500, body: { error: 'GEMINI_API_KEY is not configured on the server.' } }
+  }
+  return {
+    status: 501,
+    body: {
+      error:
+        'Scaffold stub (Phase 1 Slice 1.5): Delegated sketch vision recognition (/api/image/describe) pending build.',
+    },
+  }
+}

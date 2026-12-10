@@ -59,11 +59,26 @@ export interface FlowEdge {
   label?: string             // e.g., "Yes", "No", "Retry"
 }
 
-export interface SpeakerFlowchart {
+export interface CanvasFlowPatch {
+  id: string
   speakerId: SpeakerId
-  title: string
-  nodes: FlowNode[]
-  edges: FlowEdge[]
+  author: 'assistant' | 'user'
+  kind: FlowNodeKind | 'ink'
+  label: string
+  detail?: string
+  bounds: Bounds
+  svg: string
+  color: string
+  tags: Record<string, string> // e.g., source.speaker, ai.description
+}
+
+export interface SpeakerCursor {
+  speakerId: SpeakerId
+  displayName: string
+  color: string
+  x: number
+  y: number
+  updatedAt: number
 }
 ```
 
@@ -76,8 +91,9 @@ export interface SpeakerFlowchart {
 | `/api/health` | `GET` | Liveness + configured provider flags (no secrets) | Phase 1 |
 | `/api/live-token` | `POST` | Mint ephemeral Gemini Live API token for WebSocket session | Phase 1 |
 | `/api/diarize` | `POST` | Diarize buffered room audio (`audioBase64`, `mimeType`, optional `enrolledSpeakers[]`) → `{ turns: DiarizedTurn[] }` using `gemini-3.5-transcribe` / `gemini-2.5-flash` | Phase 1 |
-| `/api/flowchart/generate` | `POST` | Generate a structured `SpeakerFlowchart` JSON (`nodes[]`, `edges[]`) from one speaker's turns (invoked 3× in parallel via `Promise.all`) | Phase 1 |
-| `/api/room/token` | `POST` | Mint LiveKit room token for hybrid multi-device sessions | Phase 2 |
+| `/api/flowchart/generate` | `POST` | Generate a structured `SpeakerFlowchart` JSON (`nodes[]`, `edges[]`) from one speaker's turns + recognized board sketches (invoked 3× in parallel via `Promise.all`) | Phase 1 |
+| `/api/image/describe` | `POST` | Delegated async vision pre-read of a user's hand-drawn `CanvasInkPatch` (`imageBase64`, `mimeType`) → `{ description: string }` via `gemini-2.5-flash` (ADR-0005) | Phase 1 |
+| `/api/room/token` | `POST` | Mint LiveKit room token for hybrid multi-device audio + Yjs Data Channel board sync (ADR-0004, ADR-0006) | Phase 2 |
 
 ---
 
@@ -104,3 +120,19 @@ Tools are declared with **`behavior: 'NON_BLOCKING'`** so parallel flowchart exe
 
 - `runParallelSpeakerFlowcharts()` executes all 3 speaker generators concurrently (`Promise.all`).
 - As each speaker's graph resolves, nodes and edges are emitted step-by-step (configurable stagger, default `90ms` per object in UI, `0ms` in tests) via `onNodePlaced` / `onEdgePlaced` callbacks so users visibly watch all three flowcharts construct in real time.
+
+---
+
+## S7. Freehand Drawing & Sketch Recognition (`src/canvas/ink.ts`, ADR-0005)
+
+- Users can toggle **Draw / Pencil** mode to sketch directly on `RoomCanvas`.
+- Pointer paths are smoothed via midpoint-quadratic Bézier interpolation into a standalone SVG `CanvasFlowPatch` (`author: 'user'`, `kind: 'ink'`), automatically tagged with the lane's `source.speaker` when drawn inside a speaker lane.
+- On stroke completion, the patch is rasterized and posted asynchronously to `POST /api/image/describe`; the returned summary is written into `tags['ai.description']` and included in the board inventory passed to Gemini Live and `/api/flowchart/generate`.
+
+---
+
+## S8. Multiplayer State Seam (`src/store/roomStore.ts`, ADR-0006)
+
+- All canvas mutations (`upsertLane`, `upsertPatch`, `movePatch`, `removePatch`, `upsertLink`, `setTurns`, `setCursor`, `clear`) flow through a single `RoomStore` interface.
+- **Phase 1:** `LocalRoomStore` (in-memory + `localStorage` persistence).
+- **Phase 2:** `YjsRoomStore` backed by a Yjs `Y.Doc` keyed by `?room=<room-id>` and synced over LiveKit Data Channels (or a Yjs WebSocket relay), enabling all 3 speakers to open the same URL on 3 different devices and collaborate simultaneously on one shared board with live color-coded cursors.
