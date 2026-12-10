@@ -22,6 +22,8 @@ interface BrowserSpeechRecognition {
   interimResults: boolean
   lang: string
   onresult: ((ev: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void) | null
+  onerror: ((ev: { error?: string }) => void) | null
+  onend: (() => void) | null
   start: () => void
   stop: () => void
 }
@@ -158,7 +160,8 @@ export function App() {
   const recorderRef = useRef<SilentRoomRecorder | null>(null)
   const diarizerRef = useRef(new GoogleBufferedDiarizer())
   const speechRecRef = useRef<BrowserSpeechRecognition | null>(null)
-  const browserTranscriptRef = useRef<string[]>([])
+  const browserTranscriptRef = useRef<string>('')
+  const speechErrorRef = useRef<string | null>(null)
 
   const activeSpeaker = useMemo(
     () => speakers.find((s) => s.id === activeSpeakerId) ?? speakers[0],
@@ -267,18 +270,32 @@ export function App() {
     if (listenMode === 'listening_silently') {
       setListenMode('diarizing')
       setMicLevel(0)
-      try {
-        speechRecRef.current?.stop()
-      } catch {
-        /* ignore */
-      }
+
+      // Stop SpeechRecognition and wait briefly for Chrome to flush the final phrase
+      const activeSr = speechRecRef.current
       speechRecRef.current = null
+      if (activeSr) {
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(resolve, 400)
+          activeSr.onend = () => {
+            window.clearTimeout(timer)
+            resolve()
+          }
+          try {
+            activeSr.stop()
+          } catch {
+            window.clearTimeout(timer)
+            resolve()
+          }
+        })
+      }
 
       const audio = await recorderRef.current?.stop()
-      const fallbackSpoken = browserTranscriptRef.current.join(' ').trim()
-      browserTranscriptRef.current = []
+      const fallbackSpoken = browserTranscriptRef.current.trim()
+      browserTranscriptRef.current = ''
 
-      if (audio) {
+      let diarizeError: string | null = null
+      if (audio && audio.blob.size > 0) {
         try {
           const audioBase64 = await blobToBase64(audio.blob)
           const diarized = await diarizerRef.current.diarize({
@@ -291,8 +308,8 @@ export function App() {
             await runParallelRender(diarized, true)
             return
           }
-        } catch {
-          // Graceful fallback to browser speech transcript when GEMINI_API_KEY is not set yet
+        } catch (err) {
+          diarizeError = err instanceof Error ? err.message : String(err)
         }
       }
 
@@ -300,23 +317,37 @@ export function App() {
         const localTurns = parseTextIntoTurns(fallbackSpoken, speakers, activeSpeaker)
         store.setTurns(localTurns)
         await runParallelRender(localTurns, false)
-        setStatusMessage('Diagrammed from live mic (add GEMINI_API_KEY in .env.local for 3-speaker AI diarization).')
+        if (diarizeError) {
+          setStatusMessage('Diagrammed from browser mic (add GEMINI_API_KEY in .env.local for 3-speaker AI diarization).')
+        }
         return
       }
 
       setListenMode('idle')
-      setStatusMessage('No speech captured — try speaking closer to the mic or typing below.')
+      const srErr = speechErrorRef.current
+      if (diarizeError?.includes('GEMINI_API_KEY')) {
+        setStatusMessage(
+          srErr
+            ? `Browser speech error (${srErr}) & GEMINI_API_KEY not set in .env.local — add GEMINI_API_KEY or type below.`
+            : 'Audio recorded, but GEMINI_API_KEY is not set in .env.local and browser SpeechRecognition returned no text.',
+        )
+      } else {
+        setStatusMessage(
+          `No speech detected (${srErr || diarizeError || 'check mic input in Chrome'}).`,
+        )
+      }
       return
     }
 
     // Start listening immediately
     try {
-      browserTranscriptRef.current = []
+      browserTranscriptRef.current = ''
+      speechErrorRef.current = null
       const rec = recorderRef.current ?? new SilentRoomRecorder()
       recorderRef.current = rec
       await rec.start((lvl) => setMicLevel(lvl))
 
-      // Start parallel browser SpeechRecognition as instant zero-key fallback
+      // Start parallel browser SpeechRecognition with interimResults=true for instant zero-key capture
       const SR =
         (window as unknown as { SpeechRecognition?: new () => BrowserSpeechRecognition })
           .SpeechRecognition ||
@@ -326,16 +357,23 @@ export function App() {
         try {
           const sr = new SR()
           sr.continuous = true
-          sr.interimResults = false
+          sr.interimResults = true
           sr.lang = 'en-US'
           sr.onresult = (ev) => {
             const parts: string[] = []
             for (let i = 0; i < ev.results.length; i++) {
-              if (ev.results[i].isFinal) {
-                parts.push(ev.results[i][0].transcript)
-              }
+              const t = ev.results[i][0]?.transcript?.trim()
+              if (t) parts.push(t)
             }
-            browserTranscriptRef.current = parts
+            const joined = parts.join(' ').trim()
+            browserTranscriptRef.current = joined
+            if (joined) {
+              const preview = joined.length > 72 ? `...${joined.slice(-72)}` : joined
+              setStatusMessage(`Hearing: "${preview}"`)
+            }
+          }
+          sr.onerror = (ev) => {
+            speechErrorRef.current = ev.error || 'speech-error'
           }
           sr.start()
           speechRecRef.current = sr
@@ -345,7 +383,7 @@ export function App() {
       }
 
       setListenMode('listening_silently')
-      setStatusMessage('Listening silently — click "Draw Now" when ready.')
+      setStatusMessage('Listening — speak naturally, then click "Draw Now".')
     } catch (err) {
       setStatusMessage(
         `Microphone unavailable: ${err instanceof Error ? err.message : String(err)}`,

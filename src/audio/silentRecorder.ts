@@ -21,8 +21,21 @@ export class SilentRoomRecorder {
 
   async start(onLevel?: (level: number) => void): Promise<void> {
     if (this.recorder && this.recorder.state === 'recording') return
+    // Prefer real hardware microphones over virtual/dead default devices (Lumen Light GAP-004)
+    let preferredDeviceId: string | undefined
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices()
+      const audioInputs = devices.filter((d) => d.kind === 'audioinput' && d.deviceId)
+      const realMic = audioInputs.find(
+        (d) => d.label && !/virtual|cable|vb-audio|stereo mix/i.test(d.label),
+      )
+      preferredDeviceId = realMic?.deviceId
+    } catch {
+      /* ignore enumeration errors before permission grant */
+    }
     this.stream = await navigator.mediaDevices.getUserMedia({
       audio: {
+        ...(preferredDeviceId ? { deviceId: { ideal: preferredDeviceId } } : {}),
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,

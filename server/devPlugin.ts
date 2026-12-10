@@ -32,14 +32,14 @@ export function roomDevPlugin(): Plugin {
     configResolved(config) {
       const loaded = loadEnv(config.mode, config.root, '')
       env = {
-        GEMINI_API_KEY: loaded.GEMINI_API_KEY,
-        GEMINI_LIVE_MODEL: loaded.GEMINI_LIVE_MODEL,
-        GEMINI_DIARIZE_MODEL: loaded.GEMINI_DIARIZE_MODEL,
-        GEMINI_FLOWCHART_MODEL: loaded.GEMINI_FLOWCHART_MODEL,
-        LIVEKIT_URL: loaded.LIVEKIT_URL,
-        LIVEKIT_API_KEY: loaded.LIVEKIT_API_KEY,
-        LIVEKIT_API_SECRET: loaded.LIVEKIT_API_SECRET,
-        SPEECHMATICS_API_KEY: loaded.SPEECHMATICS_API_KEY,
+        GEMINI_API_KEY: loaded.GEMINI_API_KEY || process.env.GEMINI_API_KEY,
+        GEMINI_LIVE_MODEL: loaded.GEMINI_LIVE_MODEL || process.env.GEMINI_LIVE_MODEL,
+        GEMINI_DIARIZE_MODEL: loaded.GEMINI_DIARIZE_MODEL || process.env.GEMINI_DIARIZE_MODEL,
+        GEMINI_FLOWCHART_MODEL: loaded.GEMINI_FLOWCHART_MODEL || process.env.GEMINI_FLOWCHART_MODEL,
+        LIVEKIT_URL: loaded.LIVEKIT_URL || process.env.LIVEKIT_URL,
+        LIVEKIT_API_KEY: loaded.LIVEKIT_API_KEY || process.env.LIVEKIT_API_KEY,
+        LIVEKIT_API_SECRET: loaded.LIVEKIT_API_SECRET || process.env.LIVEKIT_API_SECRET,
+        SPEECHMATICS_API_KEY: loaded.SPEECHMATICS_API_KEY || process.env.SPEECHMATICS_API_KEY,
       }
     },
     configureServer(server) {
