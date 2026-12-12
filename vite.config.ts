@@ -6,5 +6,13 @@ export default defineConfig({
   plugins: [react(), roomDevPlugin()],
   server: {
     port: 5290,
+    proxy: {
+      '/live-ws': {
+        target: 'wss://generativelanguage.googleapis.com',
+        ws: true,
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/live-ws/, ''),
+      },
+    },
   },
 })

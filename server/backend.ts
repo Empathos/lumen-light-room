@@ -151,17 +151,18 @@ export function handleHealth(env: RoomServerEnv): ApiResponse {
         env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET && env.SPEECHMATICS_API_KEY,
       ),
       models: {
-        live: env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-09-2025',
-        diarize: env.GEMINI_DIARIZE_MODEL || 'gemini-2.5-flash',
-        flowchart: env.GEMINI_FLOWCHART_MODEL || 'gemini-2.5-flash',
+        live: env.GEMINI_LIVE_MODEL || 'models/gemini-3.1-flash-live-preview',
+        diarize: env.GEMINI_DIARIZE_MODEL || 'gemini-3.5-flash-lite',
+        flowchart: env.GEMINI_FLOWCHART_MODEL || 'gemini-3.5-flash-lite',
       },
     },
   }
 }
 
 /**
- * Phase 1 Slice 1.4 (LR-010): Mints a short-lived ephemeral token for browser
- * Gemini Live WebSocket sessions so GEMINI_API_KEY never leaves the server.
+ * Phase 1 Slice 1.4 (LR-010): Mints a short-lived ephemeral token + ready-to-send
+ * BidiGenerateContent setup payload so the browser can open a two-way Gemini Live
+ * audio conversation without GEMINI_API_KEY ever leaving the server.
  */
 export async function handleLiveToken(env: RoomServerEnv): Promise<ApiResponse> {
   if (!env.GEMINI_API_KEY) {
@@ -172,6 +173,8 @@ export async function handleLiveToken(env: RoomServerEnv): Promise<ApiResponse> 
       apiKey: env.GEMINI_API_KEY,
       httpOptions: { apiVersion: 'v1alpha' },
     })
+    const rawModel = env.GEMINI_LIVE_MODEL || 'models/gemini-3.1-flash-live-preview'
+    const model = rawModel.startsWith('models/') ? rawModel : `models/${rawModel}`
     const expireTime = new Date(Date.now() + 30 * 60 * 1000).toISOString()
     const newSessionExpireTime = new Date(Date.now() + 2 * 60 * 1000).toISOString()
     const token = await ai.authTokens.create({
@@ -181,12 +184,119 @@ export async function handleLiveToken(env: RoomServerEnv): Promise<ApiResponse> 
         newSessionExpireTime,
       },
     })
+
+    const systemInstruction = `You are Lumen, a warm, concise voice collaborator sharing an interactive flowchart whiteboard with the user (or up to three speakers in a room).
+Have a natural, helpful spoken conversation. Keep replies brief and conversational (1 to 2 sentences by default).
+Whenever the user asks you to diagram, map out, whiteboard, or visualize what you have been discussing:
+- For a single flowchart or 1-on-1 conversation, immediately call draw_flowchart with clean nodes (4 to 8 concise nodes using kinds: start, process, decision, note, end) and valid edges.
+- If multiple speakers (2 or 3 people) are being discussed or the user asks for separate flowcharts per speaker, immediately call draw_speaker_flowcharts with one independent flowchart per speaker (speaker_1, speaker_2, speaker_3).
+- If the user asks to clear the board, call clear_board.
+- If a system note tells you the user drew a sketch on the board, you can reference it naturally and turn it into a flowchart when asked.
+Never claim you drew something unless you actually called a draw tool and it returned ok.`
+
+    const flowchartNodeSchema = {
+      type: 'OBJECT',
+      properties: {
+        id: { type: 'STRING' },
+        kind: { type: 'STRING', enum: ['start', 'process', 'decision', 'note', 'end'] },
+        label: { type: 'STRING' },
+      },
+      required: ['id', 'kind', 'label'],
+    }
+    const flowchartEdgeSchema = {
+      type: 'OBJECT',
+      properties: {
+        id: { type: 'STRING' },
+        from: { type: 'STRING' },
+        to: { type: 'STRING' },
+        label: { type: 'STRING' },
+      },
+      required: ['id', 'from', 'to'],
+    }
+
+    const setup = {
+      model,
+      generationConfig: {
+        responseModalities: ['AUDIO'],
+        speechConfig: {
+          voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Aoede' } },
+        },
+      },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      systemInstruction: { parts: [{ text: systemInstruction }] },
+      tools: [
+        {
+          functionDeclarations: [
+            {
+              name: 'draw_flowchart',
+              description:
+                'Draw or update a structured, editable flowchart on the whiteboard based on the conversation.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  speakerId: {
+                    type: 'STRING',
+                    enum: ['speaker_1', 'speaker_2', 'speaker_3'],
+                    description: 'Which lane to draw into (default speaker_1).',
+                  },
+                  speakerName: {
+                    type: 'STRING',
+                    description: 'Optional display name for the lane header.',
+                  },
+                  title: { type: 'STRING', description: 'Short flowchart title.' },
+                  nodes: { type: 'ARRAY', items: flowchartNodeSchema },
+                  edges: { type: 'ARRAY', items: flowchartEdgeSchema },
+                },
+                required: ['title', 'nodes', 'edges'],
+              },
+            },
+            {
+              name: 'draw_speaker_flowcharts',
+              description:
+                'Draw up to three independent, side-by-side speaker flowcharts in parallel when multiple speakers are being diagrammed.',
+              parameters: {
+                type: 'OBJECT',
+                properties: {
+                  flowcharts: {
+                    type: 'ARRAY',
+                    items: {
+                      type: 'OBJECT',
+                      properties: {
+                        speakerId: {
+                          type: 'STRING',
+                          enum: ['speaker_1', 'speaker_2', 'speaker_3'],
+                        },
+                        speakerName: { type: 'STRING' },
+                        title: { type: 'STRING' },
+                        nodes: { type: 'ARRAY', items: flowchartNodeSchema },
+                        edges: { type: 'ARRAY', items: flowchartEdgeSchema },
+                      },
+                      required: ['speakerId', 'title', 'nodes', 'edges'],
+                    },
+                  },
+                },
+                required: ['flowcharts'],
+              },
+            },
+            {
+              name: 'clear_board',
+              description: 'Clear all flowcharts and drawings from the whiteboard.',
+              parameters: { type: 'OBJECT', properties: {} },
+            },
+          ],
+        },
+      ],
+    }
+
     return {
       status: 200,
       body: {
+        accessToken: token.name,
         token: token.name,
-        model: env.GEMINI_LIVE_MODEL || 'gemini-2.5-flash-native-audio-preview-09-2025',
+        model,
         expireTime,
+        setup,
       },
     }
   } catch (err) {
@@ -226,7 +336,7 @@ export async function handleDiarize(
 
   try {
     const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY })
-    const model = env.GEMINI_DIARIZE_MODEL || 'gemini-2.5-flash'
+    const model = env.GEMINI_DIARIZE_MODEL || 'gemini-3.5-flash-lite'
 
     const parts: Array<Record<string, unknown>> = []
     const enrolledWithAudio = enrolled.filter((s) => Boolean(s.enrolledClipBase64))
@@ -336,7 +446,7 @@ export async function handleGenerateFlowchart(
 
   try {
     const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY })
-    const model = env.GEMINI_FLOWCHART_MODEL || 'gemini-2.5-flash'
+    const model = env.GEMINI_FLOWCHART_MODEL || 'gemini-3.5-flash-lite'
 
     const transcriptBlock = turns.map((t) => `- ${t.text}`).join('\n')
     const sketchBlock =
@@ -434,7 +544,7 @@ export async function handleDescribeImage(
 
   try {
     const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY })
-    const model = env.GEMINI_FLOWCHART_MODEL || 'gemini-2.5-flash'
+    const model = env.GEMINI_FLOWCHART_MODEL || 'gemini-3.5-flash-lite'
     const response = await ai.models.generateContent({
       model,
       contents: [
